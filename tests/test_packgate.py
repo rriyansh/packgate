@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import gzip
+import hashlib
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import warnings
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from packgate.archive import ArtifactError, Entry, inventory, normalize_member
+from packgate.cli import main
+
+
+def write_tar(target: Path, items: dict[str, bytes], *, compress: bool = False) -> None:
+    with tarfile.open(target, "w:gz" if compress else "w") as arch:
+        for name, data in items.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            arch.addfile(member, io.BytesIO(data))
+
+
+class Artifacts(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def zip(self, name: str, items: dict[str, bytes]) -> Path:
+        path = self.root / name
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as arch:
+            for member, data in items.items():
+                arch.writestr(member, data)
+        return path
+
+    def cli(self, *args: str | Path) -> subprocess.CompletedProcess[str]:
+        # Preserve PYTHONPATH for contributor builds when running from source.
+        return subprocess.run(
+            [sys.executable, "-m", "packgate", *map(str, args)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+            env=os.environ.copy(),
+        )
+
+    def test_zip_wheel_jar_inventory(self) -> None:
+        for suffix in ("zip", "whl", "jar"):
+            with self.subTest(suffix=suffix):
+                p = self.zip(f"sample.{suffix}", {"pkg/": b"", "pkg/a.txt": b"x", "empty": b""})
+                self.assertEqual(
+                    inventory(p),
+                    {
+                        "pkg/a.txt": Entry(1, hashlib.sha256(b"x").hexdigest()),
+                        "empty": Entry(0, hashlib.sha256(b"").hexdigest()),
+                    },
+                )
+
+    def test_tar_variants_and_unicode(self) -> None:
+        for suffix in ("tar", "tgz", "tar.gz"):
+            p = self.root / f"sample.{suffix}"
+            write_tar(p, {"./pkg/café": b"a"}, compress=suffix != "tar")
+            self.assertEqual(set(inventory(p)), {"pkg/café"})
+
+    def test_tar_directory_is_not_a_file(self) -> None:
+        p = self.root / "sample.tar"
+        with tarfile.open(p, "w") as arch:
+            for name in (".", "./pkg/"):
+                directory = tarfile.TarInfo(name)
+                directory.type = tarfile.DIRTYPE
+                arch.addfile(directory)
+        self.assertEqual(inventory(p), {})
+
+    def test_missing_file_and_unsupported_suffix(self) -> None:
+        with self.assertRaisesRegex(ArtifactError, "regular file"):
+            inventory(self.root / "missing.zip")
+        p = self.root / "bad.txt"
+        p.write_text("text", encoding="utf-8")
+        with self.assertRaisesRegex(ArtifactError, "expected"):
+            inventory(p)
+
+    def test_corrupt_zip_tar_gzip(self) -> None:
+        for name in ("bad.zip", "bad.tar", "bad.tgz"):
+            with self.subTest(name=name):
+                p = self.root / name
+                p.write_bytes(b"not a valid package")
+                with self.assertRaisesRegex(ArtifactError, "unreadable"):
+                    inventory(p)
+
+    def test_gzip_bad_trailer(self) -> None:
+        tar = self.root / "sample.tar"
+        write_tar(tar, {"pkg/file": b"payload"})
+        p = self.root / "broken.tgz"
+        p.write_bytes(gzip.compress(tar.read_bytes())[:-2])
+        with self.assertRaises(ArtifactError):
+            inventory(p)
+
+    def test_path_validation(self) -> None:
+        for invalid in (
+            "",
+            "/abs",
+            "C:relative",
+            r"a\b",
+            "a/../b",
+            "a//b",
+            "a\n",
+            "x\x00",
+            "a\u202e",
+            "a" * 1025,
+        ):
+            with self.subTest(path=invalid), self.assertRaises(ArtifactError):
+                normalize_member(invalid)
+        self.assertEqual(normalize_member("././a.txt"), "a.txt")
+
+    def test_duplicate_and_parent_paths_rejected(self) -> None:
+        p = self.root / "dup.zip"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(p, "w") as arch:
+                arch.writestr("same", b"a")
+                arch.writestr("same", b"b")
+        with self.assertRaisesRegex(ArtifactError, "duplicate"):
+            inventory(p)
+        p = self.zip("parent.zip", {"pkg": b"a", "pkg/nested/child": b"b"})
+        with self.assertRaisesRegex(ArtifactError, "parent directory"):
+            inventory(p)
+
+    def test_links_are_rejected_in_both_formats(self) -> None:
+        tar = self.root / "links.tar"
+        with tarfile.open(tar, "w") as arch:
+            info = tarfile.TarInfo("link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "elsewhere"
+            arch.addfile(info)
+        with self.assertRaisesRegex(ArtifactError, "non-regular"):
+            inventory(tar)
+        p = self.root / "links.zip"
+        with zipfile.ZipFile(p, "w") as arch:
+            zip_info = zipfile.ZipInfo("link")
+            zip_info.create_system = 3
+            zip_info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            arch.writestr(zip_info, b"elsewhere")
+        with self.assertRaisesRegex(ArtifactError, "non-regular"):
+            inventory(p)
+
+    def test_strip_path_directory_and_collision(self) -> None:
+        p = self.zip("file.zip", {"package/dir/a.js": b"x"})
+        self.assertEqual(set(inventory(p, strip_components=1)), {"dir/a.js"})
+        with self.assertRaisesRegex(ArtifactError, "cannot strip"):
+            inventory(p, strip_components=3)
+        with self.assertRaisesRegex(ArtifactError, "between"):
+            inventory(p, strip_components=33)
+        p = self.zip("collide.zip", {"one/x": b"x", "two/x": b"x"})
+        with self.assertRaisesRegex(ArtifactError, "after stripping"):
+            inventory(p, strip_components=1)
+
+    def test_inventory_limits(self) -> None:
+        p = self.zip("file.zip", {"a": b"abc", "b": b"x"})
+        for variable, value, expected in (
+            ("MAX_SOURCE", 1, "source size"),
+            ("MAX_FILE", 2, "file size"),
+            ("MAX_TOTAL", 3, "total expanded"),
+            ("MAX_MEMBERS", 1, "exceeds 1 members"),
+        ):
+            with (
+                self.subTest(variable=variable),
+                patch(f"packgate.archive.{variable}", value),
+                self.assertRaisesRegex(ArtifactError, expected),
+            ):
+                inventory(p)
+        p = self.root / "sample.tar"
+        write_tar(p, {"a": b"x"})
+        with (
+            patch("packgate.archive.MAX_TAR_STREAM", 2),
+            self.assertRaisesRegex(ArtifactError, "stream limit"),
+        ):
+            inventory(p)
+
+    def test_cli_list_version_and_json(self) -> None:
+        p = self.zip("file.zip", {"z": b"z", "a": b"a"})
+        result = self.cli("list", p, "--format", "json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual([item["path"] for item in payload["files"]], ["a", "z"])
+        self.assertEqual(self.cli("--version").stdout.strip(), "packgate 0.1.0")
+        self.assertIn('"a"', self.cli("list", p).stdout)
+
+    def test_cli_policy_and_exit_codes(self) -> None:
+        p = self.zip("file.zip", {"include": b"abc", "dev": b"x"})
+        result = self.cli("check", p, "--require", "include", "--max-bytes", "4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.cli(
+            "check",
+            p,
+            "--require",
+            "missing",
+            "--forbid",
+            "dev",
+            "--max-bytes",
+            "3",
+            "--format",
+            "json",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["missing"], ["missing"])
+        self.assertEqual(payload["forbidden"], ["dev"])
+        self.assertTrue(payload["over_budget"])
+        human = self.cli("check", p, "--max-bytes", "0", "--forbid", "dev", "--require", "x")
+        self.assertIn('MISSING   "x"', human.stdout)
+        self.assertIn('FORBIDDEN "dev"', human.stdout)
+        self.assertIn("4 > 0 bytes", human.stdout)
+
+    def test_cli_usage_and_input_failures(self) -> None:
+        p = self.zip("file.zip", {})
+        for args in (
+            ("check", p),
+            ("check", p, "--require", "x", "--forbid", "x"),
+            ("check", p, "--require", "../x"),
+            ("check", p, "--max-bytes", "-5"),
+            ("check", p, "--max-bytes", "oops"),
+            ("list", p, "--strip-components", "33"),
+            ("list", self.root / "broken.tgz"),
+        ):
+            with self.subTest(args=args):
+                result = self.cli(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_cli_diff_true_member_bytes_and_archive_metadata(self) -> None:
+        base = self.zip("base.zip", {"only-base": b"x", "same": b"x", "change": b"x"})
+        head = self.zip("head.zip", {"same": b"x", "only-head": b"x", "change": b"y"})
+        result = self.cli("diff", base, head, "--format", "json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["added"][0]["path"], "only-head")
+        self.assertEqual(payload["removed"][0]["path"], "only-base")
+        self.assertEqual(payload["changed"][0]["path"], "change")
+        # Identical bytes in a different container and order are not drift.
+        p = self.root / "same.tgz"
+        write_tar(p, {"change": b"x", "same": b"x", "only-base": b"x"}, compress=True)
+        self.assertEqual(self.cli("diff", base, p).returncode, 0)
+
+    def test_main_directly_handles_all_command_paths(self) -> None:
+        path = self.zip("direct.zip", {"pkg/file": b"x"})
+        name = str(path)
+        out = io.StringIO()
+        err = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(["list", name]), 0)
+            self.assertEqual(main(["diff", name, name]), 0)
+            self.assertEqual(main(["check", name, "--require", "pkg/file", "--format", "json"]), 0)
+            self.assertEqual(main(["check", name, "--require", "other", "--max-bytes", "0"]), 1)
+            self.assertEqual(main(["list", "does-not-exist.zip"]), 2)
+            for args in (
+                ["check", name],
+                ["check", name, "--require", "x", "--forbid", "x"],
+                ["check", name, "--require", "../x"],
+                ["check", name, "--max-bytes", "oops"],
+                ["check", name, "--max-bytes", "-1"],
+            ):
+                with self.assertRaises(SystemExit) as result:
+                    main(args)
+                self.assertEqual(result.exception.code, 2)
+        self.assertIn('"status": "pass"', out.getvalue())
+        self.assertIn("does-not-exist.zip", err.getvalue())
+
+    def test_cli_reads_in_place_and_creates_nothing(self) -> None:
+        p = self.zip("file.zip", {"nested/file.txt": b"x"})
+        self.assertEqual(self.cli("list", p).returncode, 0)
+        self.assertEqual(set(self.root.iterdir()), {p})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,130 @@
+# Packgate
+
+**Catch missing files before you ship an npm tarball, Python wheel, or ZIP release.**
+
+A repository can build and test successfully while the artifact is missing a
+runtime file. Packgate checks the exact local package you're about to publish
+and returns an exit code your CI can enforce. It can also tell you which paths
+were added, removed, or changed between two builds. It doesn't extract files,
+install the package it inspects, or make network requests.
+
+## Quickstart
+
+Requires Python 3.10 or newer. Install from the repository:
+
+```sh
+python -m pip install "git+https://github.com/rriyansh/packgate.git"
+```
+
+Check a real npm tarball from your project root:
+
+```sh
+npm pack --ignore-scripts
+packgate check my-package-1.0.0.tgz \
+  --require package/package.json \
+  --require package/dist/index.js \
+  --forbid package/.env
+```
+
+Replace the tarball name and entry point with yours. Run your regular build
+first: `--ignore-scripts` is intentional in the example and will not produce
+generated files for you. Use your real release command if it runs lifecycle
+scripts required to produce the exact published artifact.
+
+Compare local build artifacts, such as the portable ZIP from the last release
+and one produced in the current CI job:
+
+```sh
+packgate diff old.zip candidate.zip --format json
+```
+
+Print path, expanded size, and SHA-256 for each member:
+
+```sh
+packgate list dist/packgate-0.1.0-py3-none-any.whl
+```
+
+### What a failed gate looks like
+
+```text
+FAIL: 2 files, 47 expanded bytes
+MISSING   "package/dist/index.js"
+FORBIDDEN "package/.env"
+```
+
+Paths are case-sensitive, literal, and sorted. For example, use the exact
+`package/dist/index.js`, not `dist/*.js`. All output is local; a JSON report
+contains paths and fingerprints, so review it before posting publicly.
+
+## CI release gate
+
+Run this after building the final wheel and before any publish step. The
+example accepts an explicit artifact path instead of an ambiguous shell glob:
+
+```sh
+packgate check dist/your_project-1.0.0-py3-none-any.whl \
+  --require your_project/__init__.py \
+  --require your_project/cli.py \
+  --max-bytes 5242880
+```
+
+The same command works from GitHub Actions, GitLab CI, CircleCI, or Jenkins.
+Install Packgate into your release job's environment and pin a reviewed
+commit when reproducibility matters. Set the publish stage to run only if the
+gate passed. Validate the package's installed behavior separately: this
+command verifies files, not dynamic imports or entry-point execution.
+
+| Command | What it checks | Exit behavior |
+| --- | --- | --- |
+| `list ARTIFACT` | Path, expanded byte size, SHA-256 | `0` for a readable artifact |
+| `check ARTIFACT` | One or more repeatable `--require` and `--forbid` paths, or `--max-bytes` | `0` pass, `1` policy failed |
+| `diff BASE CANDIDATE` | Added, removed, and byte-changed members | `0` no differences, `1` differences found |
+
+All commands use `2` for usage and artifact errors, take
+`--format text|json` (JSON schema version 1), and accept
+`--strip-components N` to remove a known archive-root prefix before comparing
+paths. If stripping would erase a file path or create a collision, the command
+fails instead of guessing. Base and candidate use the same strip count.
+
+## Scope and design
+
+```mermaid
+flowchart LR
+  A["Local wheel / ZIP / tarball"] --> B["Read member headers"]
+  B --> C["Validate paths and enforce bounds"]
+  C --> D["Stream file bytes into SHA-256"]
+  D --> E["Sorted file inventory"]
+  E --> F["Release policy checks"]
+  E --> G["Path-level artifact diff"]
+```
+
+Supported suffixes: `.whl`, `.zip`, `.jar`, `.tgz`, `.tar.gz`, and
+`.tar`. No runtime dependencies. Packgate won't extract any archive, and
+rejects unsupported special entries (including symlinks, hardlinks, sparse
+files, and encrypted ZIP entries). It bounds an input to 256 MiB, individual
+files to 128 MiB, expanded regular files in an artifact to 512 MiB, archive
+members to 20,000, and TAR stream expansion including metadata to 544 MiB.
+Hashing reads file bodies incrementally; member indexes stay in memory.
+
+Diff compares regular file bytes and exact path names only. Timestamps,
+container order, compression changes, permissions, and archive signatures are
+not compared. This is a release sanity check, not a comprehensive package
+validator, vulnerability scanner, reproducible-build proof, or substitute for
+testing a clean install. Wheel distribution-version directories may appear as
+added/removed paths when comparing different versions; review those changes
+rather than assuming they are regressions.
+
+## Why this exists
+
+* [OpenClaw #64348](https://github.com/openclaw/openclaw/issues/64348) shows a
+  released npm package missing scenario data.
+* [OmniRoute #5227](https://github.com/cheaper-inference/OmniRoute/issues/5227)
+  documents a global install failing because a required runtime module was
+  absent from the shipped package.
+* [Developers discussing Diffoscope](https://news.ycombinator.com/item?id=39962303)
+  describe the value of artifact-level comparison. Use Diffoscope for deep
+  metadata and binary analysis, or [npm diff](https://docs.npmjs.com/cli/commands/npm-diff)
+  for npm-specific content diffs. Packgate is intentionally narrower: a
+  registry-independent list of shipped paths and a CI policy exit code.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for tests and release checks.

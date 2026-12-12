@@ -117,9 +117,8 @@ class Artifacts(unittest.TestCase):
             "a\u202e",
             "a" * 1025,
         ):
-            with self.subTest(path=invalid):
-                with self.assertRaises(ArtifactError):
-                    normalize_member(invalid)
+            with self.subTest(path=invalid), self.assertRaises(ArtifactError):
+                normalize_member(invalid)
         self.assertEqual(normalize_member("././a.txt"), "a.txt")
 
     def test_duplicate_and_parent_paths_rejected(self) -> None:
@@ -172,14 +171,19 @@ class Artifacts(unittest.TestCase):
             ("MAX_TOTAL", 3, "total expanded"),
             ("MAX_MEMBERS", 1, "exceeds 1 members"),
         ):
-            with self.subTest(variable=variable), patch(f"packgate.archive.{variable}", value):
-                with self.assertRaisesRegex(ArtifactError, expected):
-                    inventory(p)
+            with (
+                self.subTest(variable=variable),
+                patch(f"packgate.archive.{variable}", value),
+                self.assertRaisesRegex(ArtifactError, expected),
+            ):
+                inventory(p)
         p = self.root / "sample.tar"
         write_tar(p, {"a": b"x"})
-        with patch("packgate.archive.MAX_TAR_STREAM", 2):
-            with self.assertRaisesRegex(ArtifactError, "stream limit"):
-                inventory(p)
+        with (
+            patch("packgate.archive.MAX_TAR_STREAM", 2),
+            self.assertRaisesRegex(ArtifactError, "stream limit"),
+        ):
+            inventory(p)
 
     def test_cli_list_version_and_json(self) -> None:
         p = self.zip("file.zip", {"z": b"z", "a": b"a"})

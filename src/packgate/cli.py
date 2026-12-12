@@ -5,9 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Sequence
 
 from packgate import __version__
 from packgate.archive import ArtifactError, Entry, inventory, normalize_member
@@ -41,7 +41,7 @@ def _rows(entries: dict[str, Entry]) -> list[dict[str, str | int]]:
     ]
 
 
-def _emit(result: dict[str, Any], lines: list[str], output_format: str) -> None:
+def _emit(result: Mapping[str, object], lines: list[str], output_format: str) -> None:
     if output_format == "json":
         print(json.dumps({"schema_version": 1, **result}, ensure_ascii=True, sort_keys=True))
     else:

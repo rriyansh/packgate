@@ -192,7 +192,7 @@ class Artifacts(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["schema_version"], 1)
         self.assertEqual([item["path"] for item in payload["files"]], ["a", "z"])
-        self.assertEqual(self.cli("--version").stdout.strip(), "packgate 0.1.0")
+        self.assertEqual(self.cli("--version").stdout.strip(), "packgate 0.2.0")
         self.assertIn('"a"', self.cli("list", p).stdout)
 
     def test_cli_policy_and_exit_codes(self) -> None:
@@ -250,6 +250,34 @@ class Artifacts(unittest.TestCase):
         p = self.root / "same.tgz"
         write_tar(p, {"change": b"x", "same": b"x", "only-base": b"x"}, compress=True)
         self.assertEqual(self.cli("diff", base, p).returncode, 0)
+
+    def test_cli_diff_normalizes_different_archive_roots(self) -> None:
+        base = self.zip("base.zip", {"readme.md": b"x", "src/app.py": b"old"})
+        head = self.root / "candidate.tgz"
+        write_tar(head, {"package/readme.md": b"x", "package/src/app.py": b"new"}, compress=True)
+        result = self.cli(
+            "diff", base, head, "--candidate-strip-components", "1", "--format", "json"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["added"], [])
+        self.assertEqual(payload["removed"], [])
+        self.assertEqual([row["path"] for row in payload["changed"]], ["src/app.py"])
+
+    def test_cli_diff_side_overrides_shared_default_including_zero(self) -> None:
+        wrapped = self.zip("base.zip", {"package/readme.md": b"x"})
+        flat = self.zip("candidate.zip", {"readme.md": b"x"})
+        for base, head, flag in (
+            (wrapped, flat, "--candidate-strip-components"),
+            (flat, wrapped, "--base-strip-components"),
+        ):
+            with self.subTest(flag=flag):
+                result = self.cli("diff", base, head, "--strip-components", "1", flag, "0")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("0 added, 0 removed, 0 changed", result.stdout)
+        result = self.cli("diff", wrapped, flat, "--candidate-strip-components", "1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot strip", result.stderr)
 
     def test_main_directly_handles_all_command_paths(self) -> None:
         path = self.zip("direct.zip", {"pkg/file": b"x"})

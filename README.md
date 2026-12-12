@@ -93,6 +93,22 @@ unchanged. For example, if only the npm tarball puts files under `package/`:
 packgate diff previous.zip candidate.tgz --candidate-strip-components 1
 ```
 
+### Review expected changes without blocking the release gate
+
+Run `diff` as a review step if you expect the archive to change. Exit `1` means files differ; exit `2` means the comparison could not run. Do not use `|| true` for both cases:
+
+```sh
+status=0
+packgate diff previous.zip candidate.zip --format json > packgate-diff.json || status=$?
+case "$status" in
+  0) echo "No file changes" ;;
+  1) echo "Review packgate-diff.json for the expected changes" ;;
+  *) exit "$status" ;;
+esac
+```
+
+Run `packgate check` separately to enforce the actual release policy. The repository's [CI workflow](.github/workflows/ci.yml) also installs its built wheel in a clean environment and verifies that the console script works outside the checkout.
+
 ## Scope and design
 
 ```mermaid

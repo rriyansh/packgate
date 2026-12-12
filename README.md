@@ -10,10 +10,10 @@ install the package it inspects, or make network requests.
 
 ## Quickstart
 
-Requires Python 3.10 or newer. Install from the repository:
+Requires Python 3.10 or newer. Install the 0.2.0 release:
 
 ```sh
-python -m pip install "git+https://github.com/rriyansh/packgate.git"
+python -m pip install "git+https://github.com/rriyansh/packgate.git@v0.2.0"
 ```
 
 Check a real npm tarball from your project root:
@@ -41,7 +41,7 @@ packgate diff old.zip candidate.zip --format json
 Print path, expanded size, and SHA-256 for each member:
 
 ```sh
-packgate list dist/packgate-0.1.0-py3-none-any.whl
+packgate list dist/packgate-0.2.0-py3-none-any.whl
 ```
 
 ### What a failed gate looks like
@@ -84,7 +84,14 @@ All commands use `2` for usage and artifact errors, take
 `--format text|json` (JSON schema version 1), and accept
 `--strip-components N` to remove a known archive-root prefix before comparing
 paths. If stripping would erase a file path or create a collision, the command
-fails instead of guessing. Base and candidate use the same strip count.
+fails instead of guessing. For `diff`, the shared strip count is the default
+for both sides; override either side with `--base-strip-components N` or
+`--candidate-strip-components N`. Set a side to `0` to leave its members
+unchanged. For example, if only the npm tarball puts files under `package/`:
+
+```sh
+packgate diff previous.zip candidate.tgz --candidate-strip-components 1
+```
 
 ## Scope and design
 

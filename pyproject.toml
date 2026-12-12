@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "packgate"
-version = "0.1.0"
+version = "0.2.0"
 description = "Check and compare the actual files shipped in npm tarballs, Python wheels, and ZIP release artifacts."
 readme = "README.md"
 requires-python = ">=3.10"

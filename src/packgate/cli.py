@@ -1,0 +1,159 @@
+"""Command-line package checks with predictable CI exit codes."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Sequence
+
+from packgate import __version__
+from packgate.archive import ArtifactError, Entry, inventory, normalize_member
+
+
+def _quoted(value: str) -> str:
+    return json.dumps(value, ensure_ascii=True)
+
+
+def _absolute_option(value: str) -> str:
+    try:
+        return normalize_member(value)
+    except ArtifactError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _nonnegative(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be an integer") from exc
+    if number < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    return number
+
+
+def _rows(entries: dict[str, Entry]) -> list[dict[str, str | int]]:
+    return [
+        {"path": name, "size": entry.size, "sha256": entry.sha256}
+        for name, entry in sorted(entries.items())
+    ]
+
+
+def _emit(result: dict[str, Any], lines: list[str], output_format: str) -> None:
+    if output_format == "json":
+        print(json.dumps({"schema_version": 1, **result}, ensure_ascii=True, sort_keys=True))
+    else:
+        print("\n".join(lines))
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="packgate",
+        description="Check and compare the files actually shipped in a package. No extraction.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    subs = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (
+        ("list", "list file paths, sizes, and SHA-256 hashes"),
+        ("check", "enforce required paths, forbidden paths, and a byte budget"),
+        ("diff", "show added, removed, and byte-changed files"),
+    ):
+        sub = subs.add_parser(name, help=help_text, description=help_text)
+        sub.add_argument("--format", default="text", choices=("text", "json"))
+        sub.add_argument("--strip-components", type=_nonnegative, default=0)
+        if name == "diff":
+            sub.add_argument("base", type=Path)
+            sub.add_argument("candidate", type=Path)
+        else:
+            sub.add_argument("artifact", type=Path)
+        if name == "check":
+            sub.add_argument("--require", action="append", default=[], type=_absolute_option)
+            sub.add_argument("--forbid", action="append", default=[], type=_absolute_option)
+            sub.add_argument("--max-bytes", type=_nonnegative, help="maximum total member bytes")
+    return parser
+
+
+def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
+    paths = entries.keys()
+    size = sum(entry.size for entry in entries.values())
+    missing = sorted(set(args.require) - paths)
+    forbidden = sorted(set(args.forbid) & paths)
+    over_budget = args.max_bytes is not None and size > args.max_bytes
+    passed = not (missing or forbidden or over_budget)
+    result = {
+        "status": "pass" if passed else "fail",
+        "file_count": len(entries),
+        "bytes": size,
+        "missing": missing,
+        "forbidden": forbidden,
+        "max_bytes": args.max_bytes,
+        "over_budget": over_budget,
+    }
+    lines = [f"{'PASS' if passed else 'FAIL'}: {len(entries)} files, {size} expanded bytes"]
+    lines += [f"MISSING   {_quoted(path)}" for path in missing]
+    lines += [f"FORBIDDEN {_quoted(path)}" for path in forbidden]
+    if over_budget:
+        lines.append(f"SIZE      {size} > {args.max_bytes} bytes")
+    _emit(result, lines, args.format)
+    return int(not passed)
+
+
+def _diff(args: argparse.Namespace) -> int:
+    base = inventory(args.base, strip_components=args.strip_components)
+    head = inventory(args.candidate, strip_components=args.strip_components)
+    added = sorted(head.keys() - base.keys())
+    removed = sorted(base.keys() - head.keys())
+    changed = sorted(path for path in base.keys() & head.keys() if base[path] != head[path])
+    _emit(
+        {
+            "added": [{"path": name, **asdict(head[name])} for name in added],
+            "removed": [{"path": name, **asdict(base[name])} for name in removed],
+            "changed": [
+                {"path": name, "base": asdict(base[name]), "candidate": asdict(head[name])}
+                for name in changed
+            ],
+        },
+        [f"ADDED   {_quoted(name)}" for name in added]
+        + [f"REMOVED {_quoted(name)}" for name in removed]
+        + [f"CHANGED {_quoted(name)}" for name in changed]
+        + [f"{len(added)} added, {len(removed)} removed, {len(changed)} changed"],
+        args.format,
+    )
+    return int(bool(added or removed or changed))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "check":
+        if not (args.require or args.forbid or args.max_bytes is not None):
+            parser.error("check requires --require, --forbid, or --max-bytes")
+        if set(args.require) & set(args.forbid):
+            parser.error("a path cannot be both required and forbidden")
+    try:
+        if args.command == "diff":
+            return _diff(args)
+        entries = inventory(args.artifact, strip_components=args.strip_components)
+        if args.command == "check":
+            return _check(args, entries)
+        _emit(
+            {"files": _rows(entries)},
+            [
+                f"{entry.sha256}  {entry.size:>10}  {_quoted(name)}"
+                for name, entry in sorted(entries.items())
+            ],
+            args.format,
+        )
+        return 0
+    except ArtifactError as exc:
+        print(f"packgate: {str(exc).encode('unicode_escape').decode('ascii')}", file=sys.stderr)
+        return 2
+    except BrokenPipeError:
+        # Exit without re-flushing a pipe closed by the downstream process.
+        try:
+            sys.stdout.close()
+        except BrokenPipeError:
+            pass
+        return 2

@@ -66,6 +66,16 @@ def _parser() -> argparse.ArgumentParser:
         if name == "diff":
             sub.add_argument("base", type=Path)
             sub.add_argument("candidate", type=Path)
+            sub.add_argument(
+                "--base-strip-components",
+                type=_nonnegative,
+                help="override --strip-components for the base archive",
+            )
+            sub.add_argument(
+                "--candidate-strip-components",
+                type=_nonnegative,
+                help="override --strip-components for the candidate archive",
+            )
         else:
             sub.add_argument("artifact", type=Path)
         if name == "check":
@@ -101,8 +111,15 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
 
 
 def _diff(args: argparse.Namespace) -> int:
-    base = inventory(args.base, strip_components=args.strip_components)
-    head = inventory(args.candidate, strip_components=args.strip_components)
+    base_strip = args.base_strip_components
+    candidate_strip = args.candidate_strip_components
+    base = inventory(
+        args.base, strip_components=args.strip_components if base_strip is None else base_strip
+    )
+    head = inventory(
+        args.candidate,
+        strip_components=args.strip_components if candidate_strip is None else candidate_strip,
+    )
     added = sorted(head.keys() - base.keys())
     removed = sorted(base.keys() - head.keys())
     changed = sorted(path for path in base.keys() & head.keys() if base[path] != head[path])

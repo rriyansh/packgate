@@ -2,6 +2,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -36,5 +37,17 @@ jobs:
       - run: python -m mypy src tests
       - run: python -m coverage run -m unittest discover -s tests
       - run: python -m coverage report --fail-under=85
-      - run: python -m pip wheel --no-deps . -w dist
-      - run: packgate check dist/packgate-0.2.0-py3-none-any.whl --require packgate/cli.py --require packgate/py.typed
+      - name: Verify the built wheel from a clean environment
+        shell: bash
+        run: |
+          tmp="$(mktemp -d)"
+          python -m pip wheel --no-deps . -w "$tmp"
+          wheels=("$tmp"/packgate-*.whl)
+          test "${#wheels[@]}" -eq 1
+          test -f "${wheels[0]}"
+          python -m venv "$tmp/venv"
+          "$tmp/venv/bin/python" -m pip install --no-deps "${wheels[0]}"
+          cd "$tmp"
+          "$tmp/venv/bin/packgate" --version
+          "$tmp/venv/bin/packgate" check "${wheels[0]}" \
+            --require packgate/cli.py --require packgate/py.typed

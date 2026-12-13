@@ -250,6 +250,32 @@ class Artifacts(unittest.TestCase):
         self.assertIn('FORBIDDEN "dev"', human.stdout)
         self.assertIn("4 > 0 bytes", human.stdout)
 
+    def test_cli_per_file_budget_is_independent_of_total_budget(self) -> None:
+        path = self.zip("release.zip", {"pkg/z.js": b"1234", "pkg/a.js": b"123", "pkg/b": b"12"})
+        common = ("check", path, "--strip-components", "1")
+        reported = self.cli(
+            *common, "--max-bytes", "10", "--max-file-bytes", "2", "--format", "json"
+        )
+        self.assertEqual(reported.returncode, 1, reported.stderr)
+        payload = json.loads(reported.stdout)
+        self.assertFalse(payload["over_budget"])
+        self.assertEqual(payload["max_file_bytes"], 2)
+        self.assertEqual(
+            payload["oversized_files"],
+            [
+                {"path": "a.js", "size": 3},
+                {"path": "z.js", "size": 4},
+            ],
+        )
+        self.assertIn(
+            'FILE SIZE "z.js": 4 > 2 bytes', self.cli(*common, "--max-file-bytes", "2").stdout
+        )
+        self.assertEqual(self.cli(*common, "--max-file-bytes", "4").returncode, 0)
+        self.assertEqual(self.cli(*common, "--max-file-bytes", "0").returncode, 1)
+        self.assertEqual(self.cli(*common, "--max-file-bytes", "-1").returncode, 2)
+        no_cap = json.loads(self.cli(*common, "--max-bytes", "9", "--format", "json").stdout)
+        self.assertNotIn("oversized_files", no_cap)
+
     def test_cli_usage_and_input_failures(self) -> None:
         p = self.zip("file.zip", {})
         for args in (

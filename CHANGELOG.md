@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Enforce an expanded-byte limit per archived file with `check --max-file-bytes`.
+
 - Gate on selected diff categories with repeatable `--fail-on` flags while
   keeping the full report and existing default behavior.
 

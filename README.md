@@ -86,8 +86,16 @@ example accepts an explicit artifact path instead of an ambiguous shell glob:
 packgate check dist/your_project-1.0.0-py3-none-any.whl \
   --require your_project/__init__.py \
   --require your_project/cli.py \
-  --max-bytes 5242880
+  --max-bytes 5242880 \
+  --max-file-bytes 2097152
 ```
+
+`--max-bytes` caps the whole archive's expanded file content.
+`--max-file-bytes` independently caps each expanded file, so a bundle can fail
+even when the artifact is under budget. Sizes equal to either cap pass.
+For per-file failures, text names the oversized paths and JSON adds
+`max_file_bytes` and `oversized_files` (path and size), only when that
+policy is requested.
 
 The same command works from GitHub Actions, GitLab CI, CircleCI, or Jenkins.
 Install Packgate into your release job's environment and pin a reviewed
@@ -98,7 +106,7 @@ command verifies files, not dynamic imports or entry-point execution.
 | Command | What it checks | Exit behavior |
 | --- | --- | --- |
 | `list ARTIFACT` | Path, expanded byte size, SHA-256 | `0` for a readable artifact |
-| `check ARTIFACT` | One or more repeatable `--require` and `--forbid` paths, or `--max-bytes` | `0` pass, `1` policy failed |
+| `check ARTIFACT` | Repeatable `--require` and `--forbid` paths, total or per-file byte limits | `0` pass, `1` policy failed |
 | `diff BASE CANDIDATE` | Added, removed, and byte-changed members | `0` no selected differences, `1` selected differences found (all categories by default) |
 
 All commands use `2` for usage and artifact errors, take

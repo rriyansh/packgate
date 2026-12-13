@@ -92,6 +92,9 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument("--require", action="append", default=[], type=_absolute_option)
             sub.add_argument("--forbid", action="append", default=[], type=_absolute_option)
             sub.add_argument("--max-bytes", type=_nonnegative, help="maximum total member bytes")
+            sub.add_argument(
+                "--max-file-bytes", type=_nonnegative, help="maximum expanded bytes per file"
+            )
     return parser
 
 
@@ -101,8 +104,14 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
     missing = sorted(set(args.require) - paths)
     forbidden = sorted(set(args.forbid) & paths)
     over_budget = args.max_bytes is not None and size > args.max_bytes
-    passed = not (missing or forbidden or over_budget)
-    result = {
+    file_limit: int | None = args.max_file_bytes
+    oversized: dict[str, int] = {}
+    if file_limit is not None:
+        oversized = {
+            path: entry.size for path, entry in sorted(entries.items()) if entry.size > file_limit
+        }
+    passed = not (missing or forbidden or over_budget or oversized)
+    result: dict[str, object] = {
         "status": "pass" if passed else "fail",
         "file_count": len(entries),
         "bytes": size,
@@ -111,11 +120,18 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         "max_bytes": args.max_bytes,
         "over_budget": over_budget,
     }
+    if file_limit is not None:
+        result["max_file_bytes"] = file_limit
+        result["oversized_files"] = [
+            {"path": path, "size": count} for path, count in oversized.items()
+        ]
     lines = [f"{'PASS' if passed else 'FAIL'}: {len(entries)} files, {size} expanded bytes"]
     lines += [f"MISSING   {_quoted(path)}" for path in missing]
     lines += [f"FORBIDDEN {_quoted(path)}" for path in forbidden]
     if over_budget:
         lines.append(f"SIZE      {size} > {args.max_bytes} bytes")
+    for path, count in oversized.items():
+        lines.append(f"FILE SIZE {_quoted(path)}: {count} > {file_limit} bytes")
     _emit(result, lines, args.format)
     return int(not passed)
 
@@ -156,8 +172,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     if args.command == "check":
-        if not (args.require or args.forbid or args.max_bytes is not None):
-            parser.error("check requires --require, --forbid, or --max-bytes")
+        if not (
+            args.require
+            or args.forbid
+            or args.max_bytes is not None
+            or args.max_file_bytes is not None
+        ):
+            parser.error("check requires --require, --forbid, --max-bytes, or --max-file-bytes")
         if set(args.require) & set(args.forbid):
             parser.error("a path cannot be both required and forbidden")
     try:

@@ -53,6 +53,35 @@ class Artifacts(unittest.TestCase):
             env=os.environ.copy(),
         )
 
+    @unittest.skipIf(os.name == "nt", "closed anonymous pipe behavior is POSIX-specific")
+    def test_cli_handles_consumer_closing_stdout(self) -> None:
+        path = self.zip("small.zip", {"file.txt": b"a"})
+        for output_format in ("text", "json"):
+            with self.subTest(output_format=output_format):
+                read_end, write_end = os.pipe()
+                os.close(read_end)
+                try:
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "packgate",
+                            "list",
+                            str(path),
+                            "--format",
+                            output_format,
+                        ],
+                        stdout=write_end,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        check=False,
+                        timeout=10,
+                    )
+                finally:
+                    os.close(write_end)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr, "")
+
     def test_zip_wheel_jar_inventory(self) -> None:
         for suffix in ("zip", "whl", "jar"):
             with self.subTest(suffix=suffix):

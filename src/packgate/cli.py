@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
@@ -43,9 +44,12 @@ def _rows(entries: dict[str, Entry]) -> list[dict[str, str | int]]:
 
 def _emit(result: Mapping[str, object], lines: list[str], output_format: str) -> None:
     if output_format == "json":
-        print(json.dumps({"schema_version": 1, **result}, ensure_ascii=True, sort_keys=True))
+        print(
+            json.dumps({"schema_version": 1, **result}, ensure_ascii=True, sort_keys=True),
+            flush=True,
+        )
     else:
-        print("\n".join(lines))
+        print("\n".join(lines), flush=True)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -170,7 +174,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except BrokenPipeError:
         # Exit without re-flushing a pipe closed by the downstream process.
         try:
-            sys.stdout.close()
-        except BrokenPipeError:
+            with open(os.devnull, "wb") as sink:
+                os.dup2(sink.fileno(), sys.stdout.fileno())
+        except (OSError, ValueError):
             pass
         return 2

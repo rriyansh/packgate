@@ -8,6 +8,27 @@ and returns an exit code your CI can enforce. It can also tell you which paths
 were added, removed, or changed between two builds. It doesn't extract files,
 install the package it inspects, or make network requests.
 
+## Quickstart & Run Commands
+
+Python 3.10+.
+
+None. No `.env.example` or required runtime variables.
+
+```bash
+git clone --branch main https://github.com/rriyansh/packgate.git && cd packgate
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/python - <<'PY'
+from zipfile import ZipFile
+with ZipFile("sample-package.zip", "w") as artifact:
+    artifact.writestr("package/README.md", "Example release\n")
+PY
+.venv/bin/packgate check sample-package.zip --require package/README.md
+.venv/bin/packgate list sample-package.zip
+```
+
+The generated local ZIP gives a passing check without assuming a pre-existing release artifact. Packgate does not start a server.
+
 ## Quickstart
 
 Requires Python 3.10 or newer. Install the 0.2.0 release:

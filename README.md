@@ -99,7 +99,7 @@ command verifies files, not dynamic imports or entry-point execution.
 | --- | --- | --- |
 | `list ARTIFACT` | Path, expanded byte size, SHA-256 | `0` for a readable artifact |
 | `check ARTIFACT` | One or more repeatable `--require` and `--forbid` paths, or `--max-bytes` | `0` pass, `1` policy failed |
-| `diff BASE CANDIDATE` | Added, removed, and byte-changed members | `0` no differences, `1` differences found |
+| `diff BASE CANDIDATE` | Added, removed, and byte-changed members | `0` no selected differences, `1` selected differences found (all categories by default) |
 
 All commands use `2` for usage and artifact errors, take
 `--format text|json` (JSON schema version 1), and accept
@@ -116,7 +116,18 @@ packgate diff previous.zip candidate.tgz --candidate-strip-components 1
 
 ### Review expected changes without blocking the release gate
 
-Run `diff` as a review step if you expect the archive to change. Exit `1` means files differ; exit `2` means the comparison could not run. Do not use `|| true` for both cases:
+To allow new files while blocking removals and byte changes, gate on those
+categories explicitly:
+
+```sh
+packgate diff previous.zip candidate.zip --fail-on removed --fail-on changed
+```
+
+Repeat `--fail-on` for any combination of `added`, `removed`, and `changed`.
+Text and JSON still report every difference. Artifact and usage errors still
+exit `2`, independent of the selected categories.
+
+If you expect arbitrary changes, run the default `diff` as a review step. Exit `1` means files differ; exit `2` means the comparison could not run. Do not use `|| true` for both cases:
 
 ```sh
 status=0

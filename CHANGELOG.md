@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Gate on selected diff categories with repeatable `--fail-on` flags while
+  keeping the full report and existing default behavior.
+
 ## 0.2.0
 
 - Compare packages with different wrappers without extracting them.

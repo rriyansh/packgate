@@ -280,6 +280,34 @@ class Artifacts(unittest.TestCase):
         write_tar(p, {"change": b"x", "same": b"x", "only-base": b"x"}, compress=True)
         self.assertEqual(self.cli("diff", base, p).returncode, 0)
 
+    def test_cli_diff_selected_categories_preserve_report_and_error_codes(self) -> None:
+        base = self.zip("base.zip", {"kept": b"x", "removed": b"x"})
+        head = self.zip("head.zip", {"kept": b"x", "added": b"x"})
+        updated = self.zip("updated.zip", {"kept": b"y", "removed": b"x"})
+
+        # Selection changes only the gate, not the machine-readable report.
+        default = self.cli("diff", base, head, "--format", "json")
+        advisory = self.cli("diff", base, head, "--format", "json", "--fail-on", "changed")
+        self.assertEqual(default.returncode, 1, default.stderr)
+        self.assertEqual(advisory.returncode, 0, advisory.stderr)
+        self.assertEqual(default.stdout, advisory.stdout)
+        self.assertEqual(self.cli("diff", base, head, "--fail-on", "added").returncode, 1)
+        self.assertEqual(
+            self.cli("diff", base, head, "--fail-on", "changed", "--fail-on", "removed").returncode,
+            1,
+        )
+        self.assertEqual(
+            self.cli(
+                "diff", base, updated, "--fail-on", "removed", "--fail-on", "changed"
+            ).returncode,
+            1,
+        )
+        self.assertEqual(self.cli("diff", base, base, "--fail-on", "added").returncode, 0)
+        self.assertEqual(
+            self.cli("diff", base, self.root / "unreadable.zip", "--fail-on", "added").returncode,
+            2,
+        )
+
     def test_cli_diff_normalizes_different_archive_roots(self) -> None:
         base = self.zip("base.zip", {"readme.md": b"x", "src/app.py": b"old"})
         head = self.root / "candidate.tgz"

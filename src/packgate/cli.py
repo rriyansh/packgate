@@ -80,6 +80,12 @@ def _parser() -> argparse.ArgumentParser:
                 type=_nonnegative,
                 help="override --strip-components for the candidate archive",
             )
+            sub.add_argument(
+                "--fail-on",
+                action="append",
+                choices=("added", "removed", "changed"),
+                help="exit 1 only for listed change categories (repeatable; default: all)",
+            )
         else:
             sub.add_argument("artifact", type=Path)
         if name == "check":
@@ -142,7 +148,8 @@ def _diff(args: argparse.Namespace) -> int:
         + [f"{len(added)} added, {len(removed)} removed, {len(changed)} changed"],
         args.format,
     )
-    return int(bool(added or removed or changed))
+    categories = {"added": added, "removed": removed, "changed": changed}
+    return int(any(categories[category] for category in args.fail_on or categories))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

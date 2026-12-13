@@ -1,5 +1,31 @@
 # Packgate
 
+![Actual check of a sample ZIP containing its required README.](docs/readme-live-demo.gif)
+
+[Try the reproducible archive check](https://github.com/rriyansh/packgate#quickstart--run-commands)
+
+### Three-command quickstart
+
+Python 3.10+ and Git.
+
+```sh
+git clone https://github.com/rriyansh/packgate.git && cd packgate
+python3 -m venv .venv && .venv/bin/python -m pip install .
+.venv/bin/python -c 'from zipfile import ZipFile; z=ZipFile("sample.zip","w"); z.writestr("package/README.md","Example release"); z.close()' && .venv/bin/packgate check sample.zip --require package/README.md
+```
+
+### How the pieces fit together
+
+```mermaid
+flowchart LR
+  A["Local release archive"] --> B["Read metadata without extracting"] --> C["Check package policy"] --> D["Report and CI exit code"]
+```
+
+### What I learned
+
+Test the artifact you will actually ship. A source checkout can pass its tests while the final archive is missing a runtime file.
+
+
 **Catch missing files before you ship an npm tarball, Python wheel, or ZIP release.**
 
 A repository can build and test successfully while the artifact is missing a

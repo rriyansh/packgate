@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (source; not tagged)
 
 - Enforce an expanded-byte limit per archived file with `check --max-file-bytes`.
 

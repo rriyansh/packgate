@@ -221,7 +221,7 @@ class Artifacts(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["schema_version"], 1)
         self.assertEqual([item["path"] for item in payload["files"]], ["a", "z"])
-        self.assertEqual(self.cli("--version").stdout.strip(), "packgate 0.2.0")
+        self.assertEqual(self.cli("--version").stdout.strip(), "packgate 0.3.0")
         self.assertIn('"a"', self.cli("list", p).stdout)
 
     def test_cli_policy_and_exit_codes(self) -> None:

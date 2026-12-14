@@ -139,8 +139,9 @@ packgate diff previous.zip candidate.zip --fail-on removed --fail-on changed
 ```
 
 Repeat `--fail-on` for any combination of `added`, `removed`, and `changed`.
-Text and JSON still report every difference. Artifact and usage errors still
-exit `2`, independent of the selected categories.
+Text and JSON still report every difference. With `--fail-on`, text output
+also explains which categories blocked the gate or why it passed. JSON remains
+unchanged. Artifact and usage errors still exit `2`, independent of selection.
 
 If you expect arbitrary changes, run the default `diff` as a review step. Exit `1` means files differ; exit `2` means the comparison could not run. Do not use `|| true` for both cases:
 

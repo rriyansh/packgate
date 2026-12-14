@@ -356,6 +356,24 @@ class Artifacts(unittest.TestCase):
             2,
         )
 
+    def test_cli_diff_text_explains_selective_gate_outcome(self) -> None:
+        base = self.zip("base.zip", {"old.txt": b"x"})
+        head = self.zip("head.zip", {"new.txt": b"x"})
+        default = self.cli("diff", base, head)
+        allowed = self.cli("diff", base, head, "--fail-on", "changed")
+        blocked = self.cli(
+            "diff", base, head, "--fail-on", "removed", "--fail-on", "added", "--fail-on", "added"
+        )
+
+        self.assertEqual((default.returncode, allowed.returncode, blocked.returncode), (1, 0, 1))
+        self.assertNotIn("GATE", default.stdout)
+        self.assertTrue(allowed.stdout.startswith(default.stdout))
+        self.assertTrue(blocked.stdout.startswith(default.stdout))
+        self.assertTrue(allowed.stdout.endswith("GATE PASS: no selected changes (changed)\n"))
+        self.assertTrue(
+            blocked.stdout.endswith("GATE FAIL: selected changes found (added, removed)\n")
+        )
+
     def test_cli_diff_normalizes_different_archive_roots(self) -> None:
         base = self.zip("base.zip", {"readme.md": b"x", "src/app.py": b"old"})
         head = self.root / "candidate.tgz"

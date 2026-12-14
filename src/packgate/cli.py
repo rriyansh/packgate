@@ -173,6 +173,15 @@ def _diff(args: argparse.Namespace) -> int:
     added = sorted(head.keys() - base.keys())
     removed = sorted(base.keys() - head.keys())
     changed = sorted(path for path in base.keys() & head.keys() if base[path] != head[path])
+    categories = {"added": added, "removed": removed, "changed": changed}
+    selected = [category for category in categories if category in (args.fail_on or categories)]
+    matched = [category for category in selected if categories[category]]
+    gate_lines: list[str] = []
+    if args.fail_on:
+        if matched:
+            gate_lines.append(f"GATE FAIL: selected changes found ({', '.join(matched)})")
+        else:
+            gate_lines.append(f"GATE PASS: no selected changes ({', '.join(selected)})")
     _emit(
         {
             "added": [{"path": name, **asdict(head[name])} for name in added],
@@ -185,11 +194,11 @@ def _diff(args: argparse.Namespace) -> int:
         [f"ADDED   {_quoted(name)}" for name in added]
         + [f"REMOVED {_quoted(name)}" for name in removed]
         + [f"CHANGED {_quoted(name)}" for name in changed]
-        + [f"{len(added)} added, {len(removed)} removed, {len(changed)} changed"],
+        + [f"{len(added)} added, {len(removed)} removed, {len(changed)} changed"]
+        + gate_lines,
         args.format,
     )
-    categories = {"added": added, "removed": removed, "changed": changed}
-    return int(any(categories[category] for category in args.fail_on or categories))
+    return int(bool(matched))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

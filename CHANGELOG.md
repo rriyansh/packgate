@@ -2,6 +2,8 @@
 
 ## 0.3.0 (source; not tagged)
 
+- Explain pass/fail decisions in diff text output when `--fail-on` is used.
+
 - Reject all shipped files inside literal directories via repeatable `check --forbid-tree`.
 
 - Enforce an expanded-byte limit per archived file with `check --max-file-bytes`.

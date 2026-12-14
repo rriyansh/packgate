@@ -2,6 +2,8 @@
 
 ## 0.3.0 (source; not tagged)
 
+- Validate all CLI strip component counts before opening either archive.
+
 - Explain pass/fail decisions in diff text output when `--fail-on` is used.
 
 - Reject all shipped files inside literal directories via repeatable `check --forbid-tree`.

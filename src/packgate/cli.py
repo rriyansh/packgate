@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from packgate import __version__
-from packgate.archive import ArtifactError, Entry, inventory, normalize_member
+from packgate.archive import MAX_STRIP_COMPONENTS, ArtifactError, Entry, inventory, normalize_member
 
 
 def _quoted(value: str) -> str:
@@ -50,6 +50,13 @@ def _nonnegative(value: str) -> int:
     return number
 
 
+def _strip_count(value: str) -> int:
+    count = _nonnegative(value)
+    if count > MAX_STRIP_COMPONENTS:
+        raise argparse.ArgumentTypeError(f"must be between 0 and {MAX_STRIP_COMPONENTS}")
+    return count
+
+
 def _rows(entries: dict[str, Entry]) -> list[dict[str, str | int]]:
     return [
         {"path": name, "size": entry.size, "sha256": entry.sha256}
@@ -81,18 +88,18 @@ def _parser() -> argparse.ArgumentParser:
     ):
         sub = subs.add_parser(name, help=help_text, description=help_text)
         sub.add_argument("--format", default="text", choices=("text", "json"))
-        sub.add_argument("--strip-components", type=_nonnegative, default=0)
+        sub.add_argument("--strip-components", type=_strip_count, default=0)
         if name == "diff":
             sub.add_argument("base", type=Path)
             sub.add_argument("candidate", type=Path)
             sub.add_argument(
                 "--base-strip-components",
-                type=_nonnegative,
+                type=_strip_count,
                 help="override --strip-components for the base archive",
             )
             sub.add_argument(
                 "--candidate-strip-components",
-                type=_nonnegative,
+                type=_strip_count,
                 help="override --strip-components for the candidate archive",
             )
             sub.add_argument(

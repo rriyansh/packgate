@@ -276,6 +276,28 @@ class Artifacts(unittest.TestCase):
         no_cap = json.loads(self.cli(*common, "--max-bytes", "9", "--format", "json").stdout)
         self.assertNotIn("oversized_files", no_cap)
 
+    def test_cli_can_forbid_a_release_subtree(self) -> None:
+        path = self.zip(
+            "release.zip",
+            {"package/tests/unit/example.py": b"test", "package/tests-data.py": b"keep"},
+        )
+        common = ("check", path, "--strip-components", "1")
+        result = self.cli(*common, "--forbid-tree", "tests/", "--format", "json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["forbidden"], ["tests/unit/example.py"])
+        self.assertIn(
+            'FORBIDDEN "tests/unit/example.py"',
+            self.cli(*common, "--forbid-tree", "tests").stdout,
+        )
+        self.assertEqual(self.cli(*common, "--forbid-tree", "test").returncode, 0)
+        self.assertEqual(self.cli(*common, "--forbid-tree", "../tests").returncode, 2)
+        self.assertEqual(
+            self.cli(
+                *common, "--forbid-tree", "tests", "--require", "tests/unit/example.py"
+            ).returncode,
+            2,
+        )
+
     def test_cli_usage_and_input_failures(self) -> None:
         p = self.zip("file.zip", {})
         for args in (

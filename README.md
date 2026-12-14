@@ -86,9 +86,16 @@ example accepts an explicit artifact path instead of an ambiguous shell glob:
 packgate check dist/your_project-1.0.0-py3-none-any.whl \
   --require your_project/__init__.py \
   --require your_project/cli.py \
+  --forbid-tree tests \
   --max-bytes 5242880 \
   --max-file-bytes 2097152
 ```
+
+Use repeatable `--forbid-tree` for directories that should not ship, without
+listing every fixture. `--forbid-tree tests` catches `tests/unit/test_cli.py`,
+but not `tests-data.py` or a regular file named `tests`. This literal path is
+relative to the archive after any `--strip-components` adjustment. Matches
+appear in the existing `forbidden` report.
 
 `--max-bytes` caps the whole archive's expanded file content.
 `--max-file-bytes` independently caps each expanded file, so a bundle can fail
@@ -106,7 +113,7 @@ command verifies files, not dynamic imports or entry-point execution.
 | Command | What it checks | Exit behavior |
 | --- | --- | --- |
 | `list ARTIFACT` | Path, expanded byte size, SHA-256 | `0` for a readable artifact |
-| `check ARTIFACT` | Repeatable `--require` and `--forbid` paths, total or per-file byte limits | `0` pass, `1` policy failed |
+| `check ARTIFACT` | Required/forbidden paths, forbidden trees, total or per-file byte limits | `0` pass, `1` policy failed |
 | `diff BASE CANDIDATE` | Added, removed, and byte-changed members | `0` no selected differences, `1` selected differences found (all categories by default) |
 
 All commands use `2` for usage and artifact errors, take

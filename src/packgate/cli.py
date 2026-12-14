@@ -25,6 +25,21 @@ def _absolute_option(value: str) -> str:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
+def _tree_option(value: str) -> str:
+    return _absolute_option(value.removesuffix("/"))
+
+
+def _under_tree(path: str, trees: set[str]) -> bool:
+    if not trees:
+        return False
+    parent, _, _ = path.rpartition("/")
+    while parent:
+        if parent in trees:
+            return True
+        parent, _, _ = parent.rpartition("/")
+    return False
+
+
 def _nonnegative(value: str) -> int:
     try:
         number = int(value)
@@ -61,7 +76,7 @@ def _parser() -> argparse.ArgumentParser:
     subs = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
         ("list", "list file paths, sizes, and SHA-256 hashes"),
-        ("check", "enforce required paths, forbidden paths, and a byte budget"),
+        ("check", "enforce required paths, forbidden paths or trees, and a byte budget"),
         ("diff", "show added, removed, and byte-changed files"),
     ):
         sub = subs.add_parser(name, help=help_text, description=help_text)
@@ -91,6 +106,14 @@ def _parser() -> argparse.ArgumentParser:
         if name == "check":
             sub.add_argument("--require", action="append", default=[], type=_absolute_option)
             sub.add_argument("--forbid", action="append", default=[], type=_absolute_option)
+            sub.add_argument(
+                "--forbid-tree",
+                action="append",
+                default=[],
+                type=_tree_option,
+                metavar="PATH",
+                help="forbid files inside a literal directory (repeatable)",
+            )
             sub.add_argument("--max-bytes", type=_nonnegative, help="maximum total member bytes")
             sub.add_argument(
                 "--max-file-bytes", type=_nonnegative, help="maximum expanded bytes per file"
@@ -102,7 +125,8 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
     paths = entries.keys()
     size = sum(entry.size for entry in entries.values())
     missing = sorted(set(args.require) - paths)
-    forbidden = sorted(set(args.forbid) & paths)
+    trees = set(args.forbid_tree)
+    forbidden = sorted((set(args.forbid) & paths) | {p for p in paths if _under_tree(p, trees)})
     over_budget = args.max_bytes is not None and size > args.max_bytes
     file_limit: int | None = args.max_file_bytes
     oversized: dict[str, int] = {}
@@ -175,12 +199,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not (
             args.require
             or args.forbid
+            or args.forbid_tree
             or args.max_bytes is not None
             or args.max_file_bytes is not None
         ):
-            parser.error("check requires --require, --forbid, --max-bytes, or --max-file-bytes")
+            parser.error(
+                "check requires --require, --forbid, --forbid-tree, --max-bytes, or --max-file-bytes"
+            )
         if set(args.require) & set(args.forbid):
             parser.error("a path cannot be both required and forbidden")
+        trees = set(args.forbid_tree)
+        if any(_under_tree(path, trees) for path in args.require):
+            parser.error("a required path cannot be inside a forbidden tree")
     try:
         if args.command == "diff":
             return _diff(args)

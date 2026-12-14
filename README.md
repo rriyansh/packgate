@@ -121,7 +121,8 @@ command verifies files, not dynamic imports or entry-point execution.
 All commands use `2` for usage and artifact errors, take
 `--format text|json` (JSON schema version 1), and accept
 `--strip-components N` to remove a known archive-root prefix before comparing
-paths. If stripping would erase a file path or create a collision, the command
+paths. Every strip count must be between 0 and 32 and is checked before either
+archive is read. If stripping would erase a file path or create a collision, the command
 fails instead of guessing. For `diff`, the shared strip count is the default
 for both sides; override either side with `--base-strip-components N` or
 `--candidate-strip-components N`. Set a side to `0` to leave its members

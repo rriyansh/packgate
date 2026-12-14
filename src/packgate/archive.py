@@ -22,6 +22,7 @@ MAX_TOTAL = 512 * 1024**2
 MAX_TAR_STREAM = MAX_TOTAL + 32 * 1024**2
 MAX_MEMBERS = 20_000
 MAX_PATH = 1024
+MAX_STRIP_COMPONENTS = 32
 DRIVE_PREFIX = re.compile(r"^[a-zA-Z]:")
 
 
@@ -168,8 +169,8 @@ def _tar_inventory(raw: Reader, inventory: _Inventory) -> None:
 
 def inventory(path: Path, *, strip_components: int = 0) -> dict[str, Entry]:
     """Return file paths and byte-based fingerprints, ignoring container metadata."""
-    if not 0 <= strip_components <= 32:
-        raise ArtifactError("strip-components must be between 0 and 32")
+    if not 0 <= strip_components <= MAX_STRIP_COMPONENTS:
+        raise ArtifactError(f"strip-components must be between 0 and {MAX_STRIP_COMPONENTS}")
     try:
         if not path.is_file():
             raise ArtifactError("artifact must be a local regular file")

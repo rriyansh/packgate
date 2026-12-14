@@ -402,6 +402,36 @@ class Artifacts(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("cannot strip", result.stderr)
 
+    def test_strip_policy_values_are_validated_before_inventory(self) -> None:
+        base = self.zip("base.zip", {"file": b"x"})
+        missing = self.root / "absent.zip"
+        cases = (
+            ("list", missing, "--strip-components", "33"),
+            ("diff", missing, base, "--base-strip-components", "33"),
+            ("diff", missing, base, "--candidate-strip-components", "33"),
+            (
+                "diff",
+                base,
+                base,
+                "--strip-components",
+                "33",
+                "--base-strip-components",
+                "0",
+                "--candidate-strip-components",
+                "0",
+            ),
+        )
+        for arguments in cases:
+            with self.subTest(args=arguments):
+                result = self.cli(*arguments)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("must be between 0 and 32", result.stderr)
+                self.assertNotIn("local regular file", result.stderr)
+        wrapped = self.zip("wrapped.zip", {("nested/" * 32) + "file": b"x"})
+        result = self.cli("diff", base, wrapped, "--candidate-strip-components", "32")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_main_directly_handles_all_command_paths(self) -> None:
         path = self.zip("direct.zip", {"pkg/file": b"x"})
         name = str(path)

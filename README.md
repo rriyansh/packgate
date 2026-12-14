@@ -8,6 +8,8 @@ and returns an exit code your CI can enforce. It can also tell you which paths
 were added, removed, or changed between two builds. It doesn't extract files,
 install the package it inspects, or make network requests.
 
+Maintained by [Reyansh Dixit](https://github.com/rriyansh), with related projects in the [portfolio](https://iamreyansh.online/).
+
 ## Quickstart & Run Commands
 
 Python 3.10+.

@@ -361,9 +361,7 @@ class Artifacts(unittest.TestCase):
         head = self.zip("head.zip", {"new.txt": b"x"})
         flags = ("--format", "json", "--explain-gate")
         advisory = self.cli("diff", base, head, *flags, "--fail-on", "changed")
-        blocked = self.cli(
-            "diff", base, head, *flags, "--fail-on", "removed", "--fail-on", "added"
-        )
+        blocked = self.cli("diff", base, head, *flags, "--fail-on", "removed", "--fail-on", "added")
         default = self.cli("diff", base, head, *flags)
         invalid = self.cli("diff", base, head, "--explain-gate")
 

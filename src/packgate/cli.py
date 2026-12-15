@@ -138,6 +138,9 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument(
                 "--max-file-bytes", type=_nonnegative, help="maximum expanded bytes per file"
             )
+            sub.add_argument(
+                "--max-files", type=_nonnegative, help="maximum number of shipped files"
+            )
     return parser
 
 
@@ -160,10 +163,15 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         oversized = {
             path: entry.size for path, entry in sorted(entries.items()) if entry.size > file_limit
         }
-    passed = not (missing or missing_trees or forbidden or over_budget or oversized)
+    file_count = len(entries)
+    max_files: int | None = args.max_files
+    over_file_count = max_files is not None and file_count > max_files
+    passed = not (
+        missing or missing_trees or forbidden or over_budget or oversized or over_file_count
+    )
     result: dict[str, object] = {
         "status": "pass" if passed else "fail",
-        "file_count": len(entries),
+        "file_count": file_count,
         "bytes": size,
         "missing": missing,
         "forbidden": forbidden,
@@ -177,12 +185,17 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         result["oversized_files"] = [
             {"path": path, "size": count} for path, count in oversized.items()
         ]
-    lines = [f"{'PASS' if passed else 'FAIL'}: {len(entries)} files, {size} expanded bytes"]
+    if max_files is not None:
+        result["max_files"] = max_files
+        result["over_file_count"] = over_file_count
+    lines = [f"{'PASS' if passed else 'FAIL'}: {file_count} files, {size} expanded bytes"]
     lines += [f"MISSING   {_quoted(path)}" for path in missing]
     lines += [f"MISSING TREE {_quoted(path)}" for path in missing_trees]
     lines += [f"FORBIDDEN {_quoted(path)}" for path in forbidden]
     if over_budget:
         lines.append(f"SIZE      {size} > {args.max_bytes} bytes")
+    if over_file_count:
+        lines.append(f"FILE COUNT {file_count} > {max_files} files")
     for path, count in oversized.items():
         lines.append(f"FILE SIZE {_quoted(path)}: {count} > {file_limit} bytes")
     _emit(result, lines, args.format)
@@ -250,8 +263,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             or args.forbid_tree
             or args.max_bytes is not None
             or args.max_file_bytes is not None
+            or args.max_files is not None
         ):
-            parser.error("check needs a path, tree, or byte-budget rule; see check --help")
+            parser.error("check needs a path, tree, or budget rule; see check --help")
         if set(args.require) & set(args.forbid):
             parser.error("a path cannot be both required and forbidden")
         trees = set(args.forbid_tree)

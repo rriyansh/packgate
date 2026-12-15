@@ -356,6 +356,32 @@ class Artifacts(unittest.TestCase):
             2,
         )
 
+    def test_cli_diff_json_can_explain_the_gate_without_hiding_differences(self) -> None:
+        base = self.zip("base.zip", {"old.txt": b"x"})
+        head = self.zip("head.zip", {"new.txt": b"x"})
+        flags = ("--format", "json", "--explain-gate")
+        advisory = self.cli("diff", base, head, *flags, "--fail-on", "changed")
+        blocked = self.cli("diff", base, head, *flags, "--fail-on", "removed", "--fail-on", "added")
+        default = self.cli("diff", base, head, *flags)
+        invalid = self.cli("diff", base, head, "--explain-gate")
+
+        self.assertEqual((advisory.returncode, blocked.returncode, default.returncode), (0, 1, 1))
+        advisory_report = json.loads(advisory.stdout)
+        self.assertEqual(
+            advisory_report["gate"], {"status": "pass", "selected": ["changed"], "matched": []}
+        )
+        self.assertEqual(advisory_report["added"][0]["path"], "new.txt")
+        self.assertEqual(advisory_report["removed"][0]["path"], "old.txt")
+        self.assertEqual(
+            json.loads(blocked.stdout)["gate"],
+            {"status": "fail", "selected": ["added", "removed"], "matched": ["added", "removed"]},
+        )
+        self.assertEqual(
+            json.loads(default.stdout)["gate"]["selected"], ["added", "removed", "changed"]
+        )
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("--explain-gate requires --format json", invalid.stderr)
+
     def test_cli_diff_text_explains_selective_gate_outcome(self) -> None:
         base = self.zip("base.zip", {"old.txt": b"x"})
         head = self.zip("head.zip", {"new.txt": b"x"})

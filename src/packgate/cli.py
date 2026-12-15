@@ -103,6 +103,11 @@ def _parser() -> argparse.ArgumentParser:
                 help="override --strip-components for the candidate archive",
             )
             sub.add_argument(
+                "--explain-gate",
+                action="store_true",
+                help="include evaluated change categories in the JSON report",
+            )
+            sub.add_argument(
                 "--fail-on",
                 action="append",
                 choices=("added", "removed", "changed"),
@@ -206,15 +211,22 @@ def _diff(args: argparse.Namespace) -> int:
             gate_lines.append(f"GATE FAIL: selected changes found ({', '.join(matched)})")
         else:
             gate_lines.append(f"GATE PASS: no selected changes ({', '.join(selected)})")
+    result: dict[str, object] = {
+        "added": [{"path": name, **asdict(head[name])} for name in added],
+        "removed": [{"path": name, **asdict(base[name])} for name in removed],
+        "changed": [
+            {"path": name, "base": asdict(base[name]), "candidate": asdict(head[name])}
+            for name in changed
+        ],
+    }
+    if args.explain_gate:
+        result["gate"] = {
+            "status": "fail" if matched else "pass",
+            "selected": selected,
+            "matched": matched,
+        }
     _emit(
-        {
-            "added": [{"path": name, **asdict(head[name])} for name in added],
-            "removed": [{"path": name, **asdict(base[name])} for name in removed],
-            "changed": [
-                {"path": name, "base": asdict(base[name]), "candidate": asdict(head[name])}
-                for name in changed
-            ],
-        },
+        result,
         [f"ADDED   {_quoted(name)}" for name in added]
         + [f"REMOVED {_quoted(name)}" for name in removed]
         + [f"CHANGED {_quoted(name)}" for name in changed]
@@ -228,6 +240,8 @@ def _diff(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "diff" and args.explain_gate and args.format != "json":
+        parser.error("--explain-gate requires --format json")
     if args.command == "check":
         if not (
             args.require

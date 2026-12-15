@@ -402,6 +402,39 @@ class Artifacts(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("cannot strip", result.stderr)
 
+    def test_require_tree_checks_stripped_file_descendants(self) -> None:
+        path = self.zip(
+            "assets.zip",
+            {
+                "bundle/static/js/app.123.js": b"code",
+                "bundle/static-extra/a.js": b"code",
+                "bundle/empty/": b"",
+            },
+        )
+        base = ("check", path, "--strip-components", "1")
+        present = self.cli(*base, "--require-tree", "static/", "--require-tree", "static/js")
+        self.assertEqual(present.returncode, 0, present.stderr)
+        missing = self.cli(
+            *base,
+            "--require-tree",
+            "empty",
+            "--require-tree",
+            "stat",
+            "--require-tree",
+            "static/js/app.123.js",
+            "--format",
+            "json",
+        )
+        self.assertEqual(missing.returncode, 1, missing.stderr)
+        self.assertEqual(
+            json.loads(missing.stdout)["missing_trees"], ["empty", "stat", "static/js/app.123.js"]
+        )
+        visible = self.cli(*base, "--require-tree", "empty")
+        self.assertIn('MISSING TREE "empty"', visible.stdout)
+        contradiction = self.cli(*base, "--require-tree", "static/js", "--forbid-tree", "static")
+        self.assertEqual(contradiction.returncode, 2)
+        self.assertIn("a required tree cannot be forbidden", contradiction.stderr)
+
     def test_strip_policy_values_are_validated_before_inventory(self) -> None:
         base = self.zip("base.zip", {"file": b"x"})
         missing = self.root / "absent.zip"

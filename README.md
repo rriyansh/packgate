@@ -167,6 +167,19 @@ esac
 
 Run `packgate check` separately to enforce the actual release policy. The repository's [CI workflow](.github/workflows/ci.yml) also installs its built wheel in a clean environment and verifies that the console script works outside the checkout.
 
+### Diagnose a path mismatch before changing the policy
+
+Run `packgate list CANDIDATE` first and use the regular-file paths it prints.
+If the candidate uses a wrapper directory, run the list again with
+`--strip-components 1` to preview how the gate will see it. Use the same strip
+value with `check`, or a per-side value with `diff` when only one artifact has
+the wrapper. Don't add a strip step just to make a missing path disappear: make
+sure the intended runtime entry point actually exists in the artifact.
+
+A `diff --fail-on removed` comparison can pass while still showing changed and
+added files. Archive inventory errors are separate from that policy: exit `2`
+means you did not get a trustworthy comparison at all.
+
 ## Scope and design
 
 ```mermaid

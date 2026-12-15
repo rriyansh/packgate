@@ -93,6 +93,13 @@ packgate check dist/your_project-1.0.0-py3-none-any.whl \
   --max-file-bytes 2097152
 ```
 
+Use repeatable `--require-tree` when filenames change between builds, for example
+`--require-tree static/js` to require at least one bundled asset under that
+literal directory, regardless of its filename. The check looks for regular-file
+descendants after strip normalization; directory metadata and a file named
+exactly `static/js` do not satisfy it. JSON reports add a `missing_trees` array
+when this rule is supplied.
+
 Use repeatable `--forbid-tree` for directories that should not ship, without
 listing every fixture. `--forbid-tree tests` catches `tests/unit/test_cli.py`,
 but not `tests-data.py` or a regular file named `tests`. This literal path is

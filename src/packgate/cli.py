@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
@@ -29,15 +29,15 @@ def _tree_option(value: str) -> str:
     return _absolute_option(value.removesuffix("/"))
 
 
-def _under_tree(path: str, trees: set[str]) -> bool:
-    if not trees:
-        return False
+def _ancestors(path: str) -> Iterator[str]:
     parent, _, _ = path.rpartition("/")
     while parent:
-        if parent in trees:
-            return True
+        yield parent
         parent, _, _ = parent.rpartition("/")
-    return False
+
+
+def _under_tree(path: str, trees: set[str]) -> bool:
+    return bool(trees) and any(parent in trees for parent in _ancestors(path))
 
 
 def _nonnegative(value: str) -> int:
@@ -111,6 +111,14 @@ def _parser() -> argparse.ArgumentParser:
         else:
             sub.add_argument("artifact", type=Path)
         if name == "check":
+            sub.add_argument(
+                "--require-tree",
+                action="append",
+                default=[],
+                type=_tree_option,
+                metavar="PATH",
+                help="require at least one file inside a literal directory (repeatable)",
+            )
             sub.add_argument("--require", action="append", default=[], type=_absolute_option)
             sub.add_argument("--forbid", action="append", default=[], type=_absolute_option)
             sub.add_argument(
@@ -132,6 +140,12 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
     paths = entries.keys()
     size = sum(entry.size for entry in entries.values())
     missing = sorted(set(args.require) - paths)
+    pending_trees = set(args.require_tree)
+    for path in paths:
+        if not pending_trees:
+            break
+        pending_trees.difference_update(_ancestors(path))
+    missing_trees = sorted(pending_trees)
     trees = set(args.forbid_tree)
     forbidden = sorted((set(args.forbid) & paths) | {p for p in paths if _under_tree(p, trees)})
     over_budget = args.max_bytes is not None and size > args.max_bytes
@@ -141,7 +155,7 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         oversized = {
             path: entry.size for path, entry in sorted(entries.items()) if entry.size > file_limit
         }
-    passed = not (missing or forbidden or over_budget or oversized)
+    passed = not (missing or missing_trees or forbidden or over_budget or oversized)
     result: dict[str, object] = {
         "status": "pass" if passed else "fail",
         "file_count": len(entries),
@@ -151,6 +165,8 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         "max_bytes": args.max_bytes,
         "over_budget": over_budget,
     }
+    if args.require_tree:
+        result["missing_trees"] = missing_trees
     if file_limit is not None:
         result["max_file_bytes"] = file_limit
         result["oversized_files"] = [
@@ -158,6 +174,7 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         ]
     lines = [f"{'PASS' if passed else 'FAIL'}: {len(entries)} files, {size} expanded bytes"]
     lines += [f"MISSING   {_quoted(path)}" for path in missing]
+    lines += [f"MISSING TREE {_quoted(path)}" for path in missing_trees]
     lines += [f"FORBIDDEN {_quoted(path)}" for path in forbidden]
     if over_budget:
         lines.append(f"SIZE      {size} > {args.max_bytes} bytes")
@@ -214,19 +231,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "check":
         if not (
             args.require
+            or args.require_tree
             or args.forbid
             or args.forbid_tree
             or args.max_bytes is not None
             or args.max_file_bytes is not None
         ):
-            parser.error(
-                "check requires --require, --forbid, --forbid-tree, --max-bytes, or --max-file-bytes"
-            )
+            parser.error("check needs a path, tree, or byte-budget rule; see check --help")
         if set(args.require) & set(args.forbid):
             parser.error("a path cannot be both required and forbidden")
         trees = set(args.forbid_tree)
         if any(_under_tree(path, trees) for path in args.require):
             parser.error("a required path cannot be inside a forbidden tree")
+        if any(tree in trees or _under_tree(tree, trees) for tree in args.require_tree):
+            parser.error("a required tree cannot be forbidden or inside a forbidden tree")
     try:
         if args.command == "diff":
             return _diff(args)

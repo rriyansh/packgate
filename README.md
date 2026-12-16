@@ -29,7 +29,7 @@ PY
 .venv/bin/packgate list sample-package.zip
 ```
 
-The generated local ZIP gives a passing check without assuming a pre-existing release artifact. Packgate does not start a server.
+The generated local ZIP gives a passing check without assuming a pre-existing release artifact. Packgate does not start a server. To verify the failure path, run `.venv/bin/packgate check sample-package.zip --require package/missing.js` separately: a valid ZIP missing a required path exits 1. An unreadable or missing ZIP exits 2 instead.
 
 ## Quickstart
 

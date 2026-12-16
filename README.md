@@ -106,6 +106,12 @@ but not `tests-data.py` or a regular file named `tests`. This literal path is
 relative to the archive after any `--strip-components` adjustment. Matches
 appear in the existing `forbidden` report.
 
+`--max-files` caps the number of shipped files, including empty files but not directory
+markers. Use it to catch accidentally packaged generated trees that still fit the byte
+budget. For example, `packgate check release.whl --max-files 1000` fails when more than
+1,000 files ship. When configured, the JSON report adds `max_files` and
+`over_file_count`; the existing `file_count` reports the observed count.
+
 `--max-bytes` caps the whole archive's expanded file content.
 `--max-file-bytes` independently caps each expanded file, so a bundle can fail
 even when the artifact is under budget. Sizes equal to either cap pass.

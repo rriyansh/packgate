@@ -276,6 +276,30 @@ class Artifacts(unittest.TestCase):
         no_cap = json.loads(self.cli(*common, "--max-bytes", "9", "--format", "json").stdout)
         self.assertNotIn("oversized_files", no_cap)
 
+    def test_cli_file_count_budget_is_independent_of_expanded_bytes(self) -> None:
+        path = self.zip("release.zip", {"pkg/a": b"x", "pkg/b": b"", "pkg/empty/": b""})
+        common = ("check", path, "--strip-components", "1")
+        rejected = self.cli(*common, "--max-bytes", "1", "--max-files", "1", "--format", "json")
+        self.assertEqual(rejected.returncode, 1, rejected.stderr)
+        payload = json.loads(rejected.stdout)
+        self.assertEqual(payload["file_count"], 2)
+        self.assertEqual(payload["max_files"], 1)
+        self.assertTrue(payload["over_file_count"])
+        self.assertFalse(payload["over_budget"])
+        human = io.StringIO()
+        with redirect_stdout(human):
+            self.assertEqual(main([*map(str, common), "--max-files", "1"]), 1)
+        self.assertIn("FILE COUNT 2 > 1 files", human.getvalue())
+
+        accepted = self.cli(*common, "--max-files", "2", "--format", "json")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertFalse(json.loads(accepted.stdout)["over_file_count"])
+        self.assertEqual(self.cli(*common, "--max-files", "0").returncode, 1)
+        self.assertEqual(self.cli(*common, "--max-files", "-1").returncode, 2)
+        unconfigured = json.loads(self.cli(*common, "--max-bytes", "1", "--format", "json").stdout)
+        self.assertNotIn("max_files", unconfigured)
+        self.assertNotIn("over_file_count", unconfigured)
+
     def test_cli_can_forbid_a_release_subtree(self) -> None:
         path = self.zip(
             "release.zip",

@@ -10,6 +10,15 @@ install the package it inspects, or make network requests.
 
 Maintained by [Reyansh Dixit](https://github.com/rriyansh), with related projects in the [portfolio](https://iamreyansh.online/).
 
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Runtime | Python 3.10+; standard-library CLI with no runtime dependencies |
+| Artifact inspection | `tarfile` for npm tarballs; `zipfile` for Python wheels and ZIP releases; inventory without extraction |
+| Packaging and reporting | Setuptools wheel and `packgate` console entry point; machine-readable JSON and CI exit codes |
+| Verification | `unittest`, Ruff, mypy, and branch coverage; GitHub Actions runs on Linux, macOS, and Windows |
+
 ## Quickstart & Run Commands
 
 Python 3.10+.

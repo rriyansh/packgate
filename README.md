@@ -122,7 +122,7 @@ command verifies files, not dynamic imports or entry-point execution.
 | Command | What it checks | Exit behavior |
 | --- | --- | --- |
 | `list ARTIFACT` | Path, expanded byte size, SHA-256 | `0` for a readable artifact |
-| `check ARTIFACT` | Required/forbidden paths, forbidden trees, total or per-file byte limits | `0` pass, `1` policy failed |
+| `check ARTIFACT` | Required/forbidden paths and trees, total or per-file byte limits | `0` pass, `1` policy failed |
 | `diff BASE CANDIDATE` | Added, removed, and byte-changed members | `0` no selected differences, `1` selected differences found (all categories by default) |
 
 All commands use `2` for usage and artifact errors, take

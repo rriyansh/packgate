@@ -314,6 +314,35 @@ class Artifacts(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertNotIn("Traceback", result.stderr)
 
+    def test_check_help_distinguishes_literal_files_from_trees(self) -> None:
+        result = self.cli("check", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("require this literal file path", result.stdout)
+        self.assertIn("reject this literal file path", result.stdout)
+        self.assertIn("require at least one file inside a literal directory", result.stdout)
+
+    def test_identical_members_compare_equal_across_archive_formats(self) -> None:
+        payload = {"pkg/hello.txt": b"hello", "pkg/empty.txt": b""}
+        candidate = self.zip("candidate.whl", payload)
+        base = self.root / "base.tgz"
+        write_tar(base, payload, compress=True)
+        result = self.cli("diff", base, candidate, "--format", "json", "--explain-gate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "schema_version": 1,
+                "added": [],
+                "removed": [],
+                "changed": [],
+                "gate": {
+                    "status": "pass",
+                    "selected": ["added", "removed", "changed"],
+                    "matched": [],
+                },
+            },
+        )
+
     def test_cli_diff_true_member_bytes_and_archive_metadata(self) -> None:
         base = self.zip("base.zip", {"only-base": b"x", "same": b"x", "change": b"x"})
         head = self.zip("head.zip", {"same": b"x", "only-head": b"x", "change": b"y"})

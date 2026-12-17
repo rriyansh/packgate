@@ -314,6 +314,13 @@ class Artifacts(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertNotIn("Traceback", result.stderr)
 
+    def test_check_help_distinguishes_literal_files_from_trees(self) -> None:
+        result = self.cli("check", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("require this literal file path", result.stdout)
+        self.assertIn("reject this literal file path", result.stdout)
+        self.assertIn("require at least one file inside a literal directory", result.stdout)
+
     def test_cli_diff_true_member_bytes_and_archive_metadata(self) -> None:
         base = self.zip("base.zip", {"only-base": b"x", "same": b"x", "change": b"x"})
         head = self.zip("head.zip", {"same": b"x", "only-head": b"x", "change": b"y"})

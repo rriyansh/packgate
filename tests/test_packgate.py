@@ -328,10 +328,20 @@ class Artifacts(unittest.TestCase):
         write_tar(base, payload, compress=True)
         result = self.cli("diff", base, candidate, "--format", "json", "--explain-gate")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {
-            "schema_version": 1, "added": [], "removed": [], "changed": [],
-            "gate": {"status": "pass", "selected": ["added", "removed", "changed"], "matched": []},
-        })
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "schema_version": 1,
+                "added": [],
+                "removed": [],
+                "changed": [],
+                "gate": {
+                    "status": "pass",
+                    "selected": ["added", "removed", "changed"],
+                    "matched": [],
+                },
+            },
+        )
 
     def test_cli_diff_true_member_bytes_and_archive_metadata(self) -> None:
         base = self.zip("base.zip", {"only-base": b"x", "same": b"x", "change": b"x"})

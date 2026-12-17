@@ -125,12 +125,20 @@ def _parser() -> argparse.ArgumentParser:
                 help="require at least one file inside a literal directory (repeatable)",
             )
             sub.add_argument(
-                "--require", action="append", default=[], type=_absolute_option,
-                metavar="PATH", help="require this literal file path (repeatable)",
+                "--require",
+                action="append",
+                default=[],
+                type=_absolute_option,
+                metavar="PATH",
+                help="require this literal file path (repeatable)",
             )
             sub.add_argument(
-                "--forbid", action="append", default=[], type=_absolute_option,
-                metavar="PATH", help="reject this literal file path (repeatable)",
+                "--forbid",
+                action="append",
+                default=[],
+                type=_absolute_option,
+                metavar="PATH",
+                help="reject this literal file path (repeatable)",
             )
             sub.add_argument(
                 "--forbid-tree",

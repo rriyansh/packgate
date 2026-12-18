@@ -411,6 +411,41 @@ class Artifacts(unittest.TestCase):
         self.assertEqual(invalid.returncode, 2)
         self.assertIn("--explain-gate requires --format json", invalid.stderr)
 
+    def test_diff_gate_tree_keeps_advisory_changes_outside_gate(self) -> None:
+        base = self.zip("old.zip", {"app/a": b"a", "apple/a": b"x"})
+        head = self.zip("new.zip", {"pkg/app/a": b"a", "pkg/apple/a": b"new", "pkg/app/b": b"b"})
+        args = ("diff", base, head, "--candidate-strip-components", "1", "--gate-tree", "app/")
+        allowed = self.cli(*args, "--fail-on", "changed", "--format", "json", "--explain-gate")
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        report = json.loads(allowed.stdout)
+        self.assertEqual([row["path"] for row in report["changed"]], ["apple/a"])
+        self.assertEqual(report["gate"]["trees"], ["app"])
+        self.assertEqual(report["gate"]["matched"], [])
+        denied = self.cli(*args, "--fail-on", "added")
+        self.assertEqual(denied.returncode, 1, denied.stderr)
+        self.assertIn('GATE TREES: "app"', denied.stdout)
+        self.assertIn('CHANGED "apple/a"', denied.stdout)
+        typo = self.cli(*args, "--gate-tree", "app-typo")
+        self.assertEqual(typo.returncode, 2, typo.stderr)
+        self.assertIn("gate tree has no files in either artifact", typo.stderr)
+
+    def test_gate_tree_in_process_reports_pass_fail_and_invalid_scope(self) -> None:
+        base = self.zip("base.zip", {"dist/a": b"a", "docs/old": b"readme"})
+        head = self.zip("head.zip", {"pkg/dist/a": b"a", "pkg/other/new": b"new"})
+        args = ["diff", str(base), str(head), "--candidate-strip-components", "1"]
+        cases = (
+            (["--gate-tree", "dist"], 0, "GATE PASS"),
+            (["--gate-tree", "dist", "--gate-tree", "docs"], 1, "GATE FAIL"),
+            (["--gate-tree", "typo"], 2, "gate tree has no files"),
+            (["--gate-tree", "dist", "--format", "json", "--explain-gate"], 0, '"trees"'),
+        )
+        for flags, code, message in cases:
+            with self.subTest(flags=flags):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    self.assertEqual(main(args + flags), code)
+                self.assertIn(message, stdout.getvalue() + stderr.getvalue())
+
     def test_cli_diff_text_explains_selective_gate_outcome(self) -> None:
         base = self.zip("base.zip", {"old.txt": b"x"})
         head = self.zip("head.zip", {"new.txt": b"x"})

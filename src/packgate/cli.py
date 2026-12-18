@@ -8,6 +8,7 @@ import os
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict
+from itertools import chain
 from pathlib import Path
 
 from packgate import __version__
@@ -106,6 +107,14 @@ def _parser() -> argparse.ArgumentParser:
                 "--explain-gate",
                 action="store_true",
                 help="include evaluated change categories in the JSON report",
+            )
+            sub.add_argument(
+                "--gate-tree",
+                action="append",
+                default=[],
+                type=_tree_option,
+                metavar="PATH",
+                help="gate only changes below this literal directory (repeatable); report all",
             )
             sub.add_argument(
                 "--fail-on",
@@ -213,14 +222,29 @@ def _diff(args: argparse.Namespace) -> int:
         args.candidate,
         strip_components=args.strip_components if candidate_strip is None else candidate_strip,
     )
+    trees = set(args.gate_tree)
+    unmatched_trees = trees.copy()
+    for path in chain(base, head):
+        if not unmatched_trees:
+            break
+        unmatched_trees.difference_update(_ancestors(path))
+    if unmatched_trees:
+        missing_trees = ", ".join(_quoted(path) for path in sorted(unmatched_trees))
+        raise ArtifactError(f"gate tree has no files in either artifact: {missing_trees}")
     added = sorted(head.keys() - base.keys())
     removed = sorted(base.keys() - head.keys())
     changed = sorted(path for path in base.keys() & head.keys() if base[path] != head[path])
     categories = {"added": added, "removed": removed, "changed": changed}
     selected = [category for category in categories if category in (args.fail_on or categories)]
-    matched = [category for category in selected if categories[category]]
+    matched = [
+        category
+        for category in selected
+        if any(not trees or _under_tree(path, trees) for path in categories[category])
+    ]
     gate_lines: list[str] = []
-    if args.fail_on:
+    if trees:
+        gate_lines.append("GATE TREES: " + ", ".join(_quoted(path) for path in sorted(trees)))
+    if args.fail_on or trees:
         if matched:
             gate_lines.append(f"GATE FAIL: selected changes found ({', '.join(matched)})")
         else:
@@ -234,11 +258,14 @@ def _diff(args: argparse.Namespace) -> int:
         ],
     }
     if args.explain_gate:
-        result["gate"] = {
+        gate = {
             "status": "fail" if matched else "pass",
             "selected": selected,
             "matched": matched,
         }
+        if trees:
+            gate["trees"] = sorted(trees)
+        result["gate"] = gate
     _emit(
         result,
         [f"ADDED   {_quoted(name)}" for name in added]

@@ -250,6 +250,23 @@ class Artifacts(unittest.TestCase):
         self.assertIn('FORBIDDEN "dev"', human.stdout)
         self.assertIn("4 > 0 bytes", human.stdout)
 
+    def test_cli_file_count_budget_counts_empty_files_but_not_directories(self) -> None:
+        p = self.zip("count.zip", {"dir/": b"", "dir/a": b"", "b": b""})
+        passed = self.cli("check", p, "--max-files", "2", "--format", "json")
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.assertEqual(json.loads(passed.stdout)["file_count"], 2)
+        self.assertFalse(json.loads(passed.stdout)["over_file_count"])
+        failed = self.cli("check", p, "--max-files", "1", "--max-bytes", "0", "--format", "json")
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        report = json.loads(failed.stdout)
+        self.assertEqual(report["max_files"], 1)
+        self.assertTrue(report["over_file_count"])
+        self.assertFalse(report["over_budget"])
+        self.assertIn("FILES     2 > 1 files", self.cli("check", p, "--max-files", "1").stdout)
+        self.assertEqual(self.cli("check", p, "--max-files", "-1").returncode, 2)
+        uncapped = self.cli("check", p, "--max-bytes", "0", "--format", "json")
+        self.assertNotIn("over_file_count", json.loads(uncapped.stdout))
+
     def test_cli_per_file_budget_is_independent_of_total_budget(self) -> None:
         path = self.zip("release.zip", {"pkg/z.js": b"1234", "pkg/a.js": b"123", "pkg/b": b"12"})
         common = ("check", path, "--strip-components", "1")

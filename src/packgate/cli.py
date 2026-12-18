@@ -83,7 +83,7 @@ def _parser() -> argparse.ArgumentParser:
     subs = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
         ("list", "list file paths, sizes, and SHA-256 hashes"),
-        ("check", "enforce required paths, forbidden paths or trees, and a byte budget"),
+        ("check", "enforce required paths, forbidden paths or trees, and size or file-count limits"),
         ("diff", "show added, removed, and byte-changed files"),
     ):
         sub = subs.add_parser(name, help=help_text, description=help_text)
@@ -148,6 +148,7 @@ def _parser() -> argparse.ArgumentParser:
                 metavar="PATH",
                 help="forbid files inside a literal directory (repeatable)",
             )
+            sub.add_argument("--max-files", type=_nonnegative, help="maximum shipped files")
             sub.add_argument("--max-bytes", type=_nonnegative, help="maximum total member bytes")
             sub.add_argument(
                 "--max-file-bytes", type=_nonnegative, help="maximum expanded bytes per file"
@@ -174,16 +175,23 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
         oversized = {
             path: entry.size for path, entry in sorted(entries.items()) if entry.size > file_limit
         }
-    passed = not (missing or missing_trees or forbidden or over_budget or oversized)
+    file_count = len(entries)
+    over_file_count = args.max_files is not None and file_count > args.max_files
+    passed = not (
+        missing or missing_trees or forbidden or over_budget or oversized or over_file_count
+    )
     result: dict[str, object] = {
         "status": "pass" if passed else "fail",
-        "file_count": len(entries),
+        "file_count": file_count,
         "bytes": size,
         "missing": missing,
         "forbidden": forbidden,
         "max_bytes": args.max_bytes,
         "over_budget": over_budget,
     }
+    if args.max_files is not None:
+        result["max_files"] = args.max_files
+        result["over_file_count"] = over_file_count
     if args.require_tree:
         result["missing_trees"] = missing_trees
     if file_limit is not None:
@@ -197,6 +205,8 @@ def _check(args: argparse.Namespace, entries: dict[str, Entry]) -> int:
     lines += [f"FORBIDDEN {_quoted(path)}" for path in forbidden]
     if over_budget:
         lines.append(f"SIZE      {size} > {args.max_bytes} bytes")
+    if over_file_count:
+        lines.append(f"FILES     {file_count} > {args.max_files} files")
     for path, count in oversized.items():
         lines.append(f"FILE SIZE {_quoted(path)}: {count} > {file_limit} bytes")
     _emit(result, lines, args.format)
@@ -264,8 +274,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             or args.forbid_tree
             or args.max_bytes is not None
             or args.max_file_bytes is not None
+            or args.max_files is not None
         ):
-            parser.error("check needs a path, tree, or byte-budget rule; see check --help")
+            parser.error("check needs a path, tree, or budget rule; see check --help")
         if set(args.require) & set(args.forbid):
             parser.error("a path cannot be both required and forbidden")
         trees = set(args.forbid_tree)

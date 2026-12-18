@@ -90,7 +90,8 @@ packgate check dist/your_project-1.0.0-py3-none-any.whl \
   --require your_project/cli.py \
   --forbid-tree tests \
   --max-bytes 5242880 \
-  --max-file-bytes 2097152
+  --max-file-bytes 2097152 \
+  --max-files 500
 ```
 
 Use repeatable `--require-tree` when filenames change between builds, for example
@@ -105,6 +106,10 @@ listing every fixture. `--forbid-tree tests` catches `tests/unit/test_cli.py`,
 but not `tests-data.py` or a regular file named `tests`. This literal path is
 relative to the archive after any `--strip-components` adjustment. Matches
 appear in the existing `forbidden` report.
+
+`--max-files` caps the number of shipped files after prefix stripping. Empty
+files count; directory markers do not. JSON reports using this rule include
+`max_files` and `over_file_count`.
 
 `--max-bytes` caps the whole archive's expanded file content.
 `--max-file-bytes` independently caps each expanded file, so a bundle can fail

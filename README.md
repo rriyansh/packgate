@@ -156,6 +156,17 @@ object with `status` (`pass` or `fail`), `selected` categories and `matched`
 categories without hiding advisory differences. Artifact and usage errors still
 exit `2`, independent of selection.
 
+Use `--gate-tree PATH` to limit the release gate to files under a literal
+directory while still reporting changes everywhere. The path is evaluated after
+prefix stripping, and the option can be repeated. A tree missing from both
+artifacts is an error, so a typo cannot silently pass the gate. For example, gate changes
+under `dist/` while keeping changes under `docs/` visible in the report:
+
+```sh
+packgate diff previous.zip candidate.tgz --candidate-strip-components 1 \
+  --gate-tree dist --format json --explain-gate
+```
+
 If you expect arbitrary changes, run the default `diff` as a review step. Exit `1` means files differ; exit `2` means the comparison could not run. Do not use `|| true` for both cases:
 
 ```sh
